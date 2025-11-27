@@ -1,15 +1,19 @@
 import { useState, useEffect } from 'react';
 import type { GameProps } from '../../lib/gameRegistry';
+import { GameShell } from '../../components/ui/GameShell';
+import { useSound } from '../../hooks/useSound';
 
 const GRID_SIZE = 3; // 3x3
 const TOTAL_ROUNDS = 5;
-const SHOW_TIME = 1000; // 1 second to memorize
 
 export const MemoryGrid = ({ onCorrect, onWrong, onComplete }: GameProps) => {
     const [round, setRound] = useState(0);
     const [pattern, setPattern] = useState<number[]>([]);
     const [phase, setPhase] = useState<'memorize' | 'recall'>('memorize');
     const [userSelection, setUserSelection] = useState<number[]>([]);
+    const [score, setScore] = useState(0);
+    const [isShaking, setIsShaking] = useState(false);
+    const { playSound } = useSound();
 
     // Generate pattern
     useEffect(() => {
@@ -22,9 +26,11 @@ export const MemoryGrid = ({ onCorrect, onWrong, onComplete }: GameProps) => {
         setPhase('memorize');
         setUserSelection([]);
 
+        // Show time scales with difficulty
+        const showTime = 1000 + (round * 200);
         const timer = setTimeout(() => {
             setPhase('recall');
-        }, SHOW_TIME);
+        }, showTime);
 
         return () => clearTimeout(timer);
     }, [round]);
@@ -32,27 +38,30 @@ export const MemoryGrid = ({ onCorrect, onWrong, onComplete }: GameProps) => {
     const handleCellClick = (index: number) => {
         if (phase !== 'recall') return;
         if (userSelection.includes(index)) return;
-
-        const newSelection = [...userSelection, index];
-        setUserSelection(newSelection);
+        if (isShaking) return;
 
         // Check if clicked wrong cell
         if (!pattern.includes(index)) {
             onWrong();
-            // Reset round or just continue? 
-            // "Penalty Logic: Adds +5 seconds to the timer for every wrong answer."
-            // Let's just flash red and remove it? Or keep it?
-            // Simple MVP: Just mark wrong, but let them continue trying to find the right ones?
-            // Or fail the round?
-            // Let's just add penalty and let them continue.
+            setIsShaking(true);
+            playSound('wrong');
+            setTimeout(() => {
+                setIsShaking(false);
+                setUserSelection([]); // Reset selection on error to force recall
+            }, 500);
             return;
-        } else {
-            onCorrect(); // Maybe small positive feedback
         }
+
+        // Correct cell
+        playSound('click');
+        const newSelection = [...userSelection, index];
+        setUserSelection(newSelection);
 
         // Check if all found
         const allFound = pattern.every(p => newSelection.includes(p));
         if (allFound) {
+            onCorrect(); // Trigger GameShell sound
+            setScore(s => s + 100);
             if (round < TOTAL_ROUNDS - 1) {
                 setTimeout(() => setRound(r => r + 1), 500);
             } else {
@@ -62,17 +71,19 @@ export const MemoryGrid = ({ onCorrect, onWrong, onComplete }: GameProps) => {
     };
 
     return (
-        <div className="flex flex-col items-center">
-            <div className="text-gray-400 mb-4">
-                Round {round + 1} / {TOTAL_ROUNDS}
-            </div>
-
-            <div className="text-xl mb-8 h-8">
-                {phase === 'memorize' ? "Memorize!" : "Recall!"}
+        <GameShell
+            title="Memory Grid"
+            score={score}
+            totalQuestions={TOTAL_ROUNDS}
+            currentQuestionIndex={round}
+            shake={isShaking}
+        >
+            <div className="text-xl mb-8 h-8 font-bold text-blue-300">
+                {phase === 'memorize' ? "Memorize the pattern!" : "Recall the pattern!"}
             </div>
 
             <div
-                className="grid gap-4"
+                className="grid gap-4 bg-gray-800 p-4 rounded-2xl"
                 style={{ gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))` }}
             >
                 {Array.from({ length: GRID_SIZE * GRID_SIZE }).map((_, i) => {
@@ -80,21 +91,21 @@ export const MemoryGrid = ({ onCorrect, onWrong, onComplete }: GameProps) => {
                     const isSelected = userSelection.includes(i);
 
                     let bgClass = "bg-gray-700";
-                    if (phase === 'memorize' && isPattern) bgClass = "bg-white";
+                    if (phase === 'memorize' && isPattern) bgClass = "bg-white shadow-[0_0_15px_rgba(255,255,255,0.5)]";
                     if (phase === 'recall' && isSelected) {
-                        bgClass = isPattern ? "bg-green-500" : "bg-red-500";
+                        bgClass = isPattern ? "bg-green-500 shadow-[0_0_15px_rgba(34,197,94,0.5)]" : "bg-red-500";
                     }
 
                     return (
                         <button
                             key={i}
                             onClick={() => handleCellClick(i)}
-                            className={`w-20 h-20 rounded-lg transition-colors duration-200 ${bgClass}`}
+                            className={`w-24 h-24 rounded-xl transition-all duration-200 ${bgClass} hover:scale-105 active:scale-95`}
                             disabled={phase === 'memorize'}
                         />
                     );
                 })}
             </div>
-        </div>
+        </GameShell>
     );
 };
